@@ -41,7 +41,7 @@ public class ImovelController {
     private final String nomeImobiliaria;
 
     public ImovelController(ImovelService service, EmailService emailService,
-            @Value("${app.email.destinatario:${spring.mail.username}}") String destinatarioImobiliaria,
+            @Value("${app.email.destinatario:${app.gmail.sender:}}") String destinatarioImobiliaria,
             @Value("${app.imobiliaria.nome:Schneider Imóveis}") String nomeImobiliaria) {
         this.service = service;
         this.emailService = emailService;

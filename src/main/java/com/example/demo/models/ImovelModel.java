@@ -14,6 +14,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.OneToMany;
+import java.util.ArrayList;
+import java.util.List;
+import com.fasterxml.jackson.annotation.JsonManagedReference;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -65,6 +69,10 @@ public class ImovelModel implements Serializable {
     private String caracteristicas;
 
     private Boolean destaque;
+
+    @OneToMany(mappedBy = "imovel", fetch = FetchType.LAZY)
+    @JsonManagedReference
+    private List<FotoImovelModel> fotos = new ArrayList<>();
 
     private Integer dormitorios;
 

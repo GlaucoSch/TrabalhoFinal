@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.demo.dtos.FavoritoRequestDTO;
+import com.example.demo.dtos.FavoritoResponseDTO;
 import com.example.demo.models.FavoritoModel;
 import com.example.demo.services.FavoritoService;
 
@@ -27,13 +28,16 @@ public class FavoritoController {
     }
 
     @GetMapping
-    public List<FavoritoModel> findMine(Principal principal) {
-        return service.findMine(principal.getName());
+    public List<FavoritoResponseDTO> findMine(Principal principal) {
+        return service.findMine(principal.getName()).stream()
+                .map(FavoritoResponseDTO::from)
+                .toList();
     }
 
     @PostMapping
-    public ResponseEntity<FavoritoModel> create(Principal principal, @RequestBody FavoritoRequestDTO request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(principal.getName(), request));
+    public ResponseEntity<FavoritoResponseDTO> create(Principal principal, @RequestBody FavoritoRequestDTO request) {
+        FavoritoModel favorito = service.create(principal.getName(), request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(FavoritoResponseDTO.from(favorito));
     }
 
     @DeleteMapping("/{id}")

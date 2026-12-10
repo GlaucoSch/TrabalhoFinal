@@ -1,5 +1,6 @@
 package com.example.demo.controllers;
 
+import java.security.Principal;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -65,14 +66,8 @@ public class UserController {
 
 
      @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteUser(@PathVariable int id) {
-        UserModel usuario = userService.find(id);
-
-        if (usuario != null) {
-            userService.delete(id);
-            return ResponseEntity.noContent().build();
-        } else {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
-        }   
+    public ResponseEntity<Void> deleteUser(@PathVariable int id, Principal principal) {
+       userService.delete(id, principal.getName());
+       return ResponseEntity.noContent().build();
     }
 }

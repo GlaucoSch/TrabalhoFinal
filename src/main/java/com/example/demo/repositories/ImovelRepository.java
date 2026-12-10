@@ -8,9 +8,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.example.demo.models.ImovelModel;
+import java.util.List;
 
 public interface  ImovelRepository extends JpaRepository<ImovelModel, Integer>{
-    @EntityGraph(attributePaths = {"bairro", "tipoImovel"})
+    @Override
+    @EntityGraph(attributePaths = {"bairro", "tipoImovel", "fotos"})
+    List<ImovelModel> findAll();
+
+    @EntityGraph(attributePaths = {"bairro", "tipoImovel", "fotos"})
     Optional<ImovelModel> findWithDetailsById(Integer id);
 
     @Query(value = "select * from imovel where id = :id for update", nativeQuery = true)

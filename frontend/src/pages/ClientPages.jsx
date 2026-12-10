@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, FileSignature, Heart, House, Plus, Printer, Send, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Download, FileSignature, Heart, House, Plus, Printer, Send, Sparkles, X } from 'lucide-react';
 import { api } from '../api';
 import {
   EmptyState, ErrorState, formatPrice, LoadingState, PageTitle, propertyAvailable,
-  propertyImage, propertyPrice, propertyPurpose, StatusPill,
+  propertyImage, propertyPrice, propertyPurpose, PropertyCard, StatusPill,
 } from '../components';
 
 function message(error) {
@@ -175,8 +175,26 @@ export function FavoritesPage() {
     setLoading(true);
     setError('');
     try {
-      const result = await api.get('/favoritos');
-      setFavorites(Array.isArray(result) ? result : []);
+      const records = await api.get('/favoritos');
+      const recordsList = Array.isArray(records) ? records : [];
+      const favoritesWithProperties = await Promise.all(recordsList.map(async (favorite) => {
+        const propertyId = favorite?.imovel?.id
+          ?? (typeof favorite?.imovel === 'number' ? favorite.imovel : null)
+          ?? favorite?.imovelId
+          ?? favorite?.imovel_id
+          ?? favorite?.imovelID
+          ?? favorite?.propertyId;
+        if (!propertyId) return null;
+        if (favorite?.imovel && typeof favorite.imovel === 'object') return favorite;
+
+        const property = await api.get(`/imovel/${propertyId}`);
+        return { ...favorite, imovel: property };
+      }));
+      const validFavorites = favoritesWithProperties.filter(Boolean);
+      if (recordsList.length > 0 && validFavorites.length === 0) {
+        throw new Error('A API retornou favoritos sem o imóvel associado. Reinicie o backend e tente novamente.');
+      }
+      setFavorites(validFavorites);
     } catch (requestError) { setError(message(requestError)); }
     finally { setLoading(false); }
   }
@@ -189,7 +207,12 @@ export function FavoritesPage() {
       setFavorites((current) => current.filter((item) => item.id !== favorite.id));
     } catch (requestError) { setActionError(message(requestError)); }
   }
-  const propertyList = useMemo(() => favorites.map((favorite) => favorite.imovel || favorite), [favorites]);
+  const propertyList = useMemo(
+    () => favorites
+      .map((favorite) => favorite?.imovel)
+      .filter((property) => property && property.id != null),
+    [favorites],
+  );
 
   return (
     <div className="page-wrap dashboard-page">
@@ -197,7 +220,11 @@ export function FavoritesPage() {
       {actionError && <div className="form-error-box" role="alert">{actionError}</div>}
       {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : propertyList.length === 0 ? <EmptyState title="Sua lista está esperando por você" description="Salve os imóveis que gostar e volte para comparar com calma." icon={Heart} /> : (
         <div className="property-grid">{propertyList.map((property, index) => {
-          const favorite = favorites.find((item) => (item.imovel?.id || item.imovelId || item.id) === property.id) || favorites[index];
+          const favorite = favorites.find((item) => {
+            const favoritePropertyId = item?.imovel?.id ?? item?.imovelId ?? item?.imovel_id;
+            return favoritePropertyId != null
+              && String(favoritePropertyId) === String(property.id);
+          }) || favorites[index];
           return <div key={favorite.id} className="favorite-card-wrap"><PropertyCard property={property} index={index} /><button className="favorite-remove" onClick={() => remove(favorite)}><Heart size={14} fill="currentColor" /> Remover</button></div>;
         })}</div>
       )}
@@ -211,6 +238,7 @@ export function ClientContractsPage() {
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [signingId, setSigningId] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
   const [selectedContract, setSelectedContract] = useState(null);
   const [acceptedDraft, setAcceptedDraft] = useState(false);
 
@@ -243,6 +271,23 @@ export function ClientContractsPage() {
     finally { setSigningId(null); }
   }
 
+  async function downloadContract(contract) {
+    setActionError('');
+    setDownloadingId(contract.id);
+    try {
+      const blob = await api.download(`/contratos/${contract.id}/pdf`);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `contrato-${contract.id}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (requestError) { setActionError(message(requestError)); }
+    finally { setDownloadingId(null); }
+  }
+
   const selectedOffer = selectedContract?.oferta || {};
   const selectedProperty = selectedOffer.imovel || {};
   const selectedClient = selectedOffer.usuario || {};
@@ -263,7 +308,7 @@ export function ClientContractsPage() {
       {actionError && <div className="form-error-box" role="alert">{actionError}</div>}
       {loading || error || contracts.length === 0 ? <TableState loading={loading} error={error} retry={load} empty={{ title: 'Nenhum contrato por enquanto', description: 'Quando uma oferta for aceita, o contrato aparecerá aqui.' }} /> : (
         <div className="table-wrap"><table><thead><tr><th>Imóvel</th><th>Criado em</th><th>Assinatura</th><th>Situação</th><th>Ação</th></tr></thead><tbody>
-          {contracts.map((contract) => <tr key={contract.id}><td><span className="table-primary">{contract.oferta?.imovel?.titulo || `Contrato #${contract.id}`}</span><span className="table-secondary">Oferta #{contract.oferta?.id || contract.ofertaId || '—'}</span></td><td>{contract.dataAprovacao ? new Date(contract.dataAprovacao).toLocaleDateString('pt-BR') : '—'}</td><td>{contract.dataAssinatura ? new Date(contract.dataAssinatura).toLocaleDateString('pt-BR') : 'Pendente'}</td><td><StatusPill value={contract.status} /></td><td>{String(contract.status).toLowerCase().includes('aguardando') ? <button className="button button-dark button-small" disabled={signingId === contract.id} onClick={() => { setSelectedContract(contract); setAcceptedDraft(false); }}>Ler e assinar</button> : <span className="table-secondary">—</span>}</td></tr>)}
+          {contracts.map((contract) => <tr key={contract.id}><td><span className="table-primary">{contract.oferta?.imovel?.titulo || `Contrato #${contract.id}`}</span><span className="table-secondary">Oferta #{contract.oferta?.id || contract.ofertaId || '—'}</span></td><td>{contract.dataAprovacao ? new Date(contract.dataAprovacao).toLocaleDateString('pt-BR') : '—'}</td><td>{contract.dataAssinatura ? new Date(contract.dataAssinatura).toLocaleDateString('pt-BR') : 'Pendente'}</td><td><StatusPill value={contract.status} /></td><td>{String(contract.status).toLowerCase().includes('aguardando') ? <button className="button button-dark button-small" disabled={signingId === contract.id} onClick={() => { setSelectedContract(contract); setAcceptedDraft(false); }}>Ler e assinar</button> : contract.caminhoPdf ? <button className="button button-outline button-small" disabled={downloadingId === contract.id} onClick={() => downloadContract(contract)}><Download size={15} /> Baixar PDF</button> : <span className="table-secondary">PDF ainda não anexado</span>}</td></tr>)}
         </tbody></table></div>
       )}
       {selectedContract && (

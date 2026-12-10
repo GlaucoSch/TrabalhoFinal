@@ -1,4 +1,4 @@
-const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
+export const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
 const TOKEN_KEY = 'morada.token';
 
 export class ApiError extends Error {
@@ -21,6 +21,7 @@ function friendlyMessage(status, payload) {
     return message || 'Não encontramos esse item.';
   }
   if (status === 409) return message || 'Esta ação não pode ser concluída por uma regra de negócio.';
+  if (status === 502 || status === 503) return message || 'Não foi possível concluir o envio pelo servidor de e-mail.';
   if (status >= 500) return 'O serviço está indisponível no momento. Tente novamente em instantes.';
   return message || 'Não foi possível concluir a solicitação. Confira os dados e tente novamente.';
 }

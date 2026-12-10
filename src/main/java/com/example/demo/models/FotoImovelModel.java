@@ -11,6 +11,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
+import com.fasterxml.jackson.annotation.JsonBackReference;
 
 @Entity 
 @Table (name = "fotos_imoveis")
@@ -33,6 +34,7 @@ public class FotoImovelModel implements Serializable {
 
     @ManyToOne
     @JoinColumn (name = "imovel_id", nullable = false)
+    @JsonBackReference
     private ImovelModel imovel;
 
     @Override

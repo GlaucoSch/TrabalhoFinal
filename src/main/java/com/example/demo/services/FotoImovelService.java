@@ -56,6 +56,11 @@ public class FotoImovelService {
         if (arquivo == null || arquivo.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Envie o campo 'arquivo' como File.");
         }
+        String contentType = arquivo.getContentType();
+        if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("image/")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Envie um arquivo de imagem válido.");
+        }
         if (imovelId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o campo 'imovelId'.");
         }
@@ -102,6 +107,11 @@ public class FotoImovelService {
         FotoImovelModel foto = buscarPorId(fotoId);
 
         if (arquivo != null && !arquivo.isEmpty()) {
+            String contentType = arquivo.getContentType();
+            if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("image/")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Envie um arquivo de imagem válido.");
+            }
             try {
                 Path pasta = Paths.get(uploadDir, String.valueOf(foto.getImovel().getId())).normalize();
                 Files.createDirectories(pasta);

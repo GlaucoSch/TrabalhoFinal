@@ -105,6 +105,18 @@ public class UserService {
         repository.deleteById(id);
     }
 
+    public void delete(Integer id, String authenticatedEmail) {
+        UserModel existingUser = repository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário não encontrado"));
+        if (authenticatedEmail != null
+                && existingUser.getEmail() != null
+                && existingUser.getEmail().equalsIgnoreCase(authenticatedEmail)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Você não pode excluir a própria conta de administrador");
+        }
+        repository.delete(existingUser);
+    }
+
     private String normalizeRole(String tipo) {
         String role = tipo == null || tipo.isBlank()
                 ? "USER"

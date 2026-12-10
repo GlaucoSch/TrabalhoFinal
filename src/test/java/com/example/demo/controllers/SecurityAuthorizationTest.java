@@ -3,6 +3,7 @@ package com.example.demo.controllers;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
@@ -116,6 +117,25 @@ class SecurityAuthorizationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shouldPreventAdminFromDeletingOwnAccount() throws Exception {
+        String email = "self-delete-" + UUID.randomUUID() + "@example.com";
+        UserModel admin = new UserModel();
+        admin.setNome("Self delete test");
+        admin.setEmail(email);
+        admin.setTipo("ADMIN");
+        admin.setSenha(passwordEncoder.encode("DatabaseTest#123"));
+        admin = userRepository.save(admin);
+
+        try {
+            mockMvc.perform(delete("/users/" + admin.getId())
+                            .header("Authorization", "Bearer " + tokenFor(email, "ROLE_ADMIN")))
+                    .andExpect(status().isConflict());
+        } finally {
+            userRepository.delete(admin);
+        }
     }
 
     private String tokenFor(String email, String role) {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { API_BASE } from './api';
 import {
   ArrowUpRight, Building2, Heart, House, LogIn, Menu, Search, ShieldCheck, X,
 } from 'lucide-react';
@@ -39,9 +40,15 @@ const imagePool = [
 
 export function propertyImage(property, index = 0) {
   const photo = property?.fotos?.find((item) => item.capa) || property?.fotos?.[0];
+  if (photo) return photoUrl(photo);
+  return imagePool[(Number(property?.id || index) || 0) % imagePool.length];
+}
+
+export function photoUrl(photo) {
+  if (photo?.id) return `${API_BASE}/fotos/${photo.id}/arquivo`;
   if (photo?.url) return photo.url;
   if (photo?.caminho && /^https?:\/\//i.test(photo.caminho)) return photo.caminho;
-  return imagePool[(Number(property?.id || index) || 0) % imagePool.length];
+  return '';
 }
 
 export function PageTitle({ eyebrow, title, description, action }) {

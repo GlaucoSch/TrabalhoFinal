@@ -36,6 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.demo.models.UserModel;
 import com.example.demo.repositories.UserRepository;
 
@@ -43,6 +44,11 @@ import com.example.demo.repositories.UserRepository;
 @EnableWebSecurity
 public class SecurityConfig {
     private static final Logger logger = LoggerFactory.getLogger(SecurityConfig.class);
+
+    @Bean
+    ObjectMapper objectMapper() {
+        return new ObjectMapper();
+    }
 
     @Bean
     SecretKey jwtSecretKey(@Value("${app.jwt.secret}") String secret) {
@@ -124,6 +130,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/imovel", "/imovel/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/imoveis/sabermais/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/ofertas/minhas", "/contratos/minhas").hasRole("USER")
+                        .requestMatchers(HttpMethod.GET, "/contratos/*/pdf").authenticated()
                         .requestMatchers(HttpMethod.POST, "/ofertas").hasRole("USER")
                         .requestMatchers(HttpMethod.POST, "/contratos/*/assinar").hasRole("USER")
                         .requestMatchers("/favoritos/**").authenticated()

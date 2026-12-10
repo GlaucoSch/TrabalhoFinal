@@ -3,9 +3,14 @@ package com.example.demo.services;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Objects;
 
 import jakarta.mail.MessagingException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +22,11 @@ import com.example.demo.models.OfertaModel;
 import com.example.demo.repositories.ContratoRepository;
 import com.example.demo.repositories.ImovelRepository;
 import com.example.demo.repositories.OfertaRepository;
+import com.lowagie.text.Document;
+import com.lowagie.text.Font;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.pdf.PdfWriter;
 
 @Service
 public class ContratoService {
@@ -24,13 +34,16 @@ public class ContratoService {
     private final EmailService emailService;
     private final ImovelRepository imovelRepository;
     private final OfertaRepository ofertaRepository;
+    private final Path uploadDirectory;
 
     public ContratoService(ContratoRepository repository, EmailService emailService,
-            ImovelRepository imovelRepository, OfertaRepository ofertaRepository) {
+            ImovelRepository imovelRepository, OfertaRepository ofertaRepository,
+            @Value("${app.upload-dir:./uploads}") String uploadDir) {
         this.repository = repository;
         this.emailService = emailService;
         this.imovelRepository = imovelRepository;
         this.ofertaRepository = ofertaRepository;
+        this.uploadDirectory = Paths.get(uploadDir, "contratos").toAbsolutePath().normalize();
     }
 
     public List<ContratoModel> findAll() {
@@ -72,7 +85,14 @@ public class ContratoService {
                 && !"cancelada".equals(normalizeStatus(oferta.getStatus())))
             .forEach(oferta -> oferta.setStatus("recusada"));
         ofertaRepository.saveAll(ofertasImovel);
-        return repository.save(contrato);
+        ContratoModel saved = repository.save(contrato);
+        try {
+            saved.setCaminhoPdf(generateSignedPdf(saved).toString());
+            return repository.save(saved);
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Não foi possível gerar o PDF do contrato assinado", exception);
+        }
     }
 
     @Transactional
@@ -118,7 +138,19 @@ public class ContratoService {
         if (!"assinado".equals(normalizeStatus(contrato.getStatus()))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Somente contratos assinados podem ser enviados");
         }
-        File pdf = pdfFile(contrato);
+        File pdf;
+        try {
+            pdf = pdfFile(contrato);
+        } catch (ResponseStatusException exception) {
+            try {
+                contrato.setCaminhoPdf(generateSignedPdf(contrato).toString());
+                contrato = repository.save(contrato);
+                pdf = pdfFile(contrato);
+            } catch (Exception generationException) {
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Não foi possível preparar o PDF do contrato para envio", generationException);
+            }
+        }
         emailService.enviarEmailComAnexo(
                 contrato.getOferta().getUsuario().getEmail(),
                 "Contrato assinado #" + contrato.getId(),
@@ -134,9 +166,75 @@ public class ContratoService {
         return repository.save(contrato);
     }
 
+    private Path generateSignedPdf(ContratoModel contrato) throws Exception {
+        Files.createDirectories(uploadDirectory);
+        Path destination = uploadDirectory.resolve("contrato-" + contrato.getId() + "-assinado.pdf").normalize();
+        if (!destination.startsWith(uploadDirectory)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nome de arquivo inválido");
+        }
+
+        OfertaModel oferta = contrato.getOferta();
+        ImovelModel imovel = oferta.getImovel();
+        String modalidade = normalizeStatus(oferta.getTipo()).contains("alug") ? "LOCACAO" : "COMPRA E VENDA";
+        String address = String.join(", ",
+                java.util.stream.Stream.of(
+                        imovel.getEndereco(),
+                        imovel.getNumero(),
+                        imovel.getComplemento(),
+                        imovel.getBairro() == null ? null : imovel.getBairro().getNome(),
+                        imovel.getCep())
+                        .filter(value -> value != null && !value.isBlank())
+                        .toList());
+
+        Document document = new Document();
+        PdfWriter.getInstance(document, new FileOutputStream(destination.toFile()));
+        document.open();
+        Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, "Cp1252", 16);
+        Font headingFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, "Cp1252", 12);
+        Font textFont = FontFactory.getFont(FontFactory.HELVETICA, "Cp1252", 11);
+
+        document.add(new Paragraph("SCHNEIDER IMOVEIS", titleFont));
+        document.add(new Paragraph("CONTRATO ASSINADO - " + modalidade, headingFont));
+        document.add(new Paragraph("Contrato #" + contrato.getId() + " | Oferta #" + oferta.getId(), textFont));
+        document.add(new Paragraph(" ", textFont));
+        document.add(new Paragraph("1. PARTES", headingFont));
+        document.add(new Paragraph("Cliente/proponente: " +
+                safe(oferta.getUsuario().getNome()) + " (" + safe(oferta.getUsuario().getEmail()) + ")", textFont));
+        document.add(new Paragraph("Imobiliaria: Schneider Imoveis", textFont));
+        document.add(new Paragraph(" ", textFont));
+        document.add(new Paragraph("2. IMOVEL", headingFont));
+        document.add(new Paragraph("Identificacao: " + safe(imovel.getTitulo()), textFont));
+        document.add(new Paragraph("Endereco: " + (address.isBlank() ? "Endereco a confirmar" : address), textFont));
+        document.add(new Paragraph(" ", textFont));
+        document.add(new Paragraph("3. CONDICOES", headingFont));
+        document.add(new Paragraph("Modalidade: " + modalidade, textFont));
+        document.add(new Paragraph("Valor proposto: R$ " +
+                (oferta.getValorProposto() == null ? "0,00" : oferta.getValorProposto().toPlainString()), textFont));
+        document.add(new Paragraph("Mensagem: " + safe(oferta.getMensagem()), textFont));
+        document.add(new Paragraph(" ", textFont));
+        document.add(new Paragraph("4. ASSINATURA ELETRONICA", headingFont));
+        document.add(new Paragraph("Assinatura confirmada por " + safe(oferta.getUsuario().getNome()) +
+                " em " + contrato.getDataAssinatura() + ".", textFont));
+        document.add(new Paragraph("Documento gerado automaticamente pelo sistema Schneider Imoveis.", textFont));
+        document.close();
+        return destination;
+    }
+
+    private String safe(String value) {
+        return value == null || value.isBlank() ? "Nao informado" : value.trim();
+    }
+
     public File pdfFile(Integer id) {
         ContratoModel contrato = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Contrato não encontrado"));
+        return pdfFile(contrato);
+    }
+
+    public File pdfFile(Integer id, String email) {
+        ContratoModel contrato = email == null
+                ? repository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Contrato não encontrado"))
+                : repository.findByIdAndOfertaUsuarioEmail(id, email)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Contrato não encontrado"));
         return pdfFile(contrato);
     }
 

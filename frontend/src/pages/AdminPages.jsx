@@ -8,7 +8,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import {
   EmptyState, ErrorState, formatPrice, LoadingState, PageTitle, propertyAvailable,
-  propertyPrice, propertyPurpose, StatusPill,
+  propertyPrice, propertyPurpose, StatusPill, photoUrl,
 } from '../components';
 
 const adminNav = [
@@ -199,12 +199,18 @@ const propertyInitial = {
 };
 
 function PropertyForm({ initial, neighborhoods, types, onSave, onCancel, busy, error }) {
-  const [form, setForm] = useState({ ...propertyInitial, ...initial });
+  const [form, setForm] = useState(() => {
+    const values = { ...propertyInitial, ...initial };
+    return Object.fromEntries(
+      Object.keys(propertyInitial).map((name) => [name, values[name] ?? propertyInitial[name]]),
+    );
+  });
   const field = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+  const trimmed = (value) => String(value ?? '').trim();
   function submit(event) {
     event.preventDefault();
     onSave({
-      titulo: form.titulo.trim(), descricao: form.descricao.trim(), finalidade: form.finalidade,
+      titulo: trimmed(form.titulo), descricao: trimmed(form.descricao), finalidade: form.finalidade,
       status: form.status, precoVenda: form.precoVenda ? Number(form.precoVenda) : null,
       precoAluguel: form.precoAluguel ? Number(form.precoAluguel) : null,
       dormitorios: form.dormitorios ? Number(form.dormitorios) : null,
@@ -212,8 +218,8 @@ function PropertyForm({ initial, neighborhoods, types, onSave, onCancel, busy, e
       garagem: form.garagem ? Number(form.garagem) : null,
       areaTotal: form.areaTotal ? Number(form.areaTotal) : null,
       areaConstruida: form.areaConstruida ? Number(form.areaConstruida) : null,
-      endereco: form.endereco.trim(), numero: form.numero.trim(), complemento: form.complemento.trim(),
-      cep: form.cep.trim(), caracteristicas: form.caracteristicas.trim(), destaque: Boolean(form.destaque),
+      endereco: trimmed(form.endereco), numero: trimmed(form.numero), complemento: trimmed(form.complemento),
+      cep: trimmed(form.cep), caracteristicas: trimmed(form.caracteristicas), destaque: Boolean(form.destaque),
       bairro: { id: Number(form.bairroId) }, tipoImovel: { id: Number(form.tipoId) },
     });
   }
@@ -392,9 +398,8 @@ export function AdminPhotosPage() {
       {actionError && <div className="form-error-box" role="alert">{actionError}</div>}
       {error && <ErrorState message={error} onRetry={() => loadPhotos()} />}
       {photosLoading ? <LoadingState label="Carregando fotos..." /> : !error && photos.length === 0 ? <EmptyState title="Este imóvel ainda não tem fotos" description="Envie uma imagem para começar a montar a galeria." icon={Image} /> : (
-        <div className="photo-grid">{photos.map((photo) => <article className="photo-admin-card" key={photo.id}><div className="photo-admin-preview"><div className="photo-placeholder"><Image size={26} /><span>Prévia indisponível</span></div>{photo.capa && <span className="cover-tag">Foto de capa</span>}</div><div className="photo-admin-meta"><div><strong>{photo.nomeArquivo || `Foto #${photo.id}`}</strong><span>Imóvel #{propertyId} · ordem {photo.ordem ?? 0}</span></div><div className="table-actions">{!photo.capa && <button className="button button-outline button-small" onClick={() => markCover(photo)}>Definir capa</button>}<button className="icon-button" title="Editar foto" onClick={() => { setEditingPhoto(photo); setEditFile(null); setEditOrder(String(photo.ordem ?? 0)); }}><Pencil size={15} /></button><button className="icon-button icon-danger" title="Excluir foto" onClick={() => remove(photo)}><Trash2 size={15} /></button></div></div>{editingPhoto?.id === photo.id && <form className="photo-edit-form" onSubmit={updatePhoto}><label>Substituir arquivo<input type="file" accept="image/*" onChange={(event) => setEditFile(event.target.files?.[0] || null)} /></label><label>Ordem<input type="number" min="0" value={editOrder} onChange={(event) => setEditOrder(event.target.value)} /></label><div className="form-actions"><button type="button" className="button button-outline button-small" onClick={() => setEditingPhoto(null)}>Cancelar</button><button className="button button-dark button-small" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button></div></form>}</article>)}</div>
+        <div className="photo-grid">{photos.map((photo) => <article className="photo-admin-card" key={photo.id}><div className="photo-admin-preview">{photoUrl(photo) ? <img className="photo-admin-image" src={photoUrl(photo)} alt={photo.nomeArquivo || `Foto do imóvel ${propertyId}`} /> : <div className="photo-placeholder"><Image size={26} /><span>Prévia indisponível</span></div>}{photo.capa && <span className="cover-tag">Foto de capa</span>}</div><div className="photo-admin-meta"><div><strong>{photo.nomeArquivo || `Foto #${photo.id}`}</strong><span>Imóvel #{propertyId} · ordem {photo.ordem ?? 0}</span></div><div className="table-actions">{!photo.capa && <button className="button button-outline button-small" onClick={() => markCover(photo)}>Definir capa</button>}<button className="icon-button" title="Editar foto" onClick={() => { setEditingPhoto(photo); setEditFile(null); setEditOrder(String(photo.ordem ?? 0)); }}><Pencil size={15} /></button><button className="icon-button icon-danger" title="Excluir foto" onClick={() => remove(photo)}><Trash2 size={15} /></button></div></div>{editingPhoto?.id === photo.id && <form className="photo-edit-form" onSubmit={updatePhoto}><label>Substituir arquivo<input type="file" accept="image/*" onChange={(event) => setEditFile(event.target.files?.[0] || null)} /></label><label>Ordem<input type="number" min="0" value={editOrder} onChange={(event) => setEditOrder(event.target.value)} /></label><div className="form-actions"><button type="button" className="button button-outline button-small" onClick={() => setEditingPhoto(null)}>Cancelar</button><button className="button button-dark button-small" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button></div></form>}</article>)}</div>
       )}
-      <p className="form-hint">Observação: o backend armazena o caminho local do arquivo, mas ainda não disponibiliza uma URL pública de imagem.</p>
     </>}
   </AdminPage>;
 }
@@ -519,6 +524,7 @@ export function AdminContractsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
   const [filter, setFilter] = useState('');
   const [busyId, setBusyId] = useState(null);
 
@@ -539,12 +545,16 @@ export function AdminContractsPage() {
     if (!window.confirm(`Deseja ${verb} o contrato #${contract.id}?`)) return;
     setBusyId(contract.id);
     setActionError('');
+    setActionSuccess('');
     try {
       if (name === 'enviar') await api.post(`/contratos/${contract.id}/enviar`);
       else await api.patch(`/contratos/${contract.id}/${name}`);
+      if (name === 'enviar') setActionSuccess(`Contrato #${contract.id} enviado por e-mail ao cliente.`);
       await load();
     } catch (requestError) { setActionError(apiMessage(requestError)); }
-    finally { setBusyId(null); }
+    finally { setBusyId(null);
+      
+    }
   }
   async function download(contract) {
     setActionError('');
@@ -563,9 +573,30 @@ export function AdminContractsPage() {
     finally { setBusyId(null); }
   }
 
+  function uploadPdf(contract) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/pdf,.pdf';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      setActionError('');
+      setBusyId(contract.id);
+      try {
+        const formData = new FormData();
+        formData.append('arquivo', file);
+        await api.upload(`/contratos/${contract.id}/pdf`, formData);
+        await load();
+      } catch (requestError) { setActionError(apiMessage(requestError)); }
+      finally { setBusyId(null); }
+    };
+    input.click();
+  }
+
   return <AdminPage><PageTitle eyebrow="DOCUMENTOS · ADMIN" title="Gestão de contratos" description="Aprove, envie e acompanhe os contratos associados às ofertas." />
     {actionError && <div className="form-error-box" role="alert">{actionError}</div>}
+    {actionSuccess && <div className="notice-box notice-success" role="status">{actionSuccess}</div>}
     <div className="table-toolbar"><span>{contracts.length} contratos</span><label className="compact-select">Situação <select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="">Todas</option><option value="aguardando_assinatura">Aguardando assinatura</option><option value="assinado">Assinado</option><option value="cancelado">Cancelado</option></select></label></div>
-    {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : filtered.length === 0 ? <EmptyState title="Nenhum contrato encontrado" description="Os contratos criados a partir de ofertas aparecerão aqui." icon={FileSignature} /> : <div className="table-wrap"><table><thead><tr><th>Contrato / imóvel</th><th>Cliente</th><th>Aprovação</th><th>Assinatura</th><th>Situação</th><th>Ações</th></tr></thead><tbody>{filtered.map((contract) => <tr key={contract.id}><td><span className="table-primary">Contrato #{contract.id}</span><span className="table-secondary">{contract.oferta?.imovel?.titulo || `Oferta #${contract.oferta?.id || contract.ofertaId || '—'}`}</span></td><td>{contract.oferta?.usuario?.nome || contract.oferta?.usuario?.email || '—'}</td><td>{contract.dataAprovacao ? new Date(contract.dataAprovacao).toLocaleDateString('pt-BR') : '—'}</td><td>{contract.dataAssinatura ? new Date(contract.dataAssinatura).toLocaleDateString('pt-BR') : '—'}</td><td><StatusPill value={contract.status} /></td><td><div className="table-actions"><button className="icon-button" title="Baixar PDF" disabled={busyId === contract.id} onClick={() => download(contract)}><Download size={15} /></button>{String(contract.status).toLowerCase().includes('aguardando') && <><button className="button button-outline button-small" disabled={busyId === contract.id} onClick={() => action(contract, 'aprovar')}>Aprovar</button><button className="icon-button icon-danger" title="Recusar" disabled={busyId === contract.id} onClick={() => action(contract, 'recusar')}><X size={15} /></button></>}{String(contract.status).toLowerCase() === 'assinado' && <button className="button button-outline button-small" disabled={busyId === contract.id} onClick={() => action(contract, 'enviar')}>Enviar</button>}{!String(contract.status).toLowerCase().includes('cancelado') && <button className="button button-outline button-small" disabled={busyId === contract.id} onClick={() => action(contract, 'cancelar')}>Cancelar</button>}</div></td></tr>)}</tbody></table></div>}
+    {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={load} /> : filtered.length === 0 ? <EmptyState title="Nenhum contrato encontrado" description="Os contratos criados a partir de ofertas aparecerão aqui." icon={FileSignature} /> : <div className="table-wrap"><table><thead><tr><th>Contrato / imóvel</th><th>Cliente</th><th>Aprovação</th><th>Assinatura</th><th>Situação</th><th>Ações</th></tr></thead><tbody>{filtered.map((contract) => <tr key={contract.id}><td><span className="table-primary">Contrato #{contract.id}</span><span className="table-secondary">{contract.oferta?.imovel?.titulo || `Oferta #${contract.oferta?.id || contract.ofertaId || '—'}`}</span></td><td>{contract.oferta?.usuario?.nome || contract.oferta?.usuario?.email || '—'}</td><td>{contract.dataAprovacao ? new Date(contract.dataAprovacao).toLocaleDateString('pt-BR') : '—'}</td><td>{contract.dataAssinatura ? new Date(contract.dataAssinatura).toLocaleDateString('pt-BR') : '—'}</td><td><StatusPill value={contract.status} /></td><td><div className="table-actions">{contract.caminhoPdf && <button className="icon-button" title="Baixar PDF" disabled={busyId === contract.id} onClick={() => download(contract)}><Download size={15} /></button>}<button className="button button-outline button-small" disabled={busyId === contract.id} onClick={() => uploadPdf(contract)}>Anexar PDF</button>{String(contract.status).toLowerCase().includes('aguardando') && <><button className="button button-outline button-small" disabled={busyId === contract.id} onClick={() => action(contract, 'aprovar')}>Aprovar</button><button className="icon-button icon-danger" title="Recusar" disabled={busyId === contract.id} onClick={() => action(contract, 'recusar')}><X size={15} /></button></>}{String(contract.status).toLowerCase() === 'assinado' && <button className="button button-outline button-small" disabled={busyId === contract.id} onClick={() => action(contract, 'enviar')}>Enviar</button>}{!String(contract.status).toLowerCase().includes('cancelado') && <button className="button button-outline button-small" disabled={busyId === contract.id} onClick={() => action(contract, 'cancelar')}>Cancelar</button>}</div></td></tr>)}</tbody></table></div>}
   </AdminPage>;
 }

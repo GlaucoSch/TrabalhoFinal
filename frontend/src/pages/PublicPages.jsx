@@ -8,7 +8,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import {
   EmptyState, ErrorState, formatPrice, LoadingState, PageTitle, propertyAvailable,
-  propertyImage, propertyPrice, propertyPurpose, PropertyCard, StatusPill,
+  propertyImage, propertyPrice, propertyPurpose, PropertyCard, StatusPill, photoUrl,
 } from '../components';
 
 function getErrorMessage(error) {
@@ -19,8 +19,22 @@ function availableProperties(properties) {
   return properties.filter(propertyAvailable);
 }
 
+function normalizeNeighborhood(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLocaleLowerCase('pt-BR');
+}
+
+function getPropertyNeighborhood(property) {
+  const neighborhood = property?.bairro;
+  if (typeof neighborhood === 'string') return neighborhood;
+  return neighborhood?.nome || property?.bairroNome || property?.bairro_nome || '';
+}
+
 function loginDestination(tipo, requestedPath) {
-  const home = tipo === 'ADMIN' ? '/admin' : '/cliente';
+  const home = '/';
   if (!requestedPath?.startsWith('/') || requestedPath.startsWith('//')) return home;
   if (requestedPath.startsWith('/admin') && tipo !== 'ADMIN') return home;
   if (requestedPath.startsWith('/cliente') && tipo !== 'USER') return home;
@@ -60,7 +74,17 @@ export function HomePage() {
       .catch((requestError) => setFavoriteError(getErrorMessage(requestError)));
   }, [session]);
 
-  const neighborhoods = [...new Set(properties.map((property) => property?.bairro?.nome).filter(Boolean))].sort();
+  const neighborhoods = [...new Map(properties
+    .map((property) => {
+      const name = getPropertyNeighborhood(property);
+      if (!name) return null;
+      const id = typeof property?.bairro === 'object' ? property.bairro?.id : null;
+      const value = id == null ? `name:${normalizeNeighborhood(name)}` : `id:${id}`;
+      return [value, { value, id, name, city: property?.bairro?.cidade || '' }];
+    })
+    .filter(Boolean))
+    .values()]
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.city.localeCompare(b.city, 'pt-BR'));
   const filtered = useMemo(() => {
     let result = availableProperties(properties);
     if (filters.query.trim()) {
@@ -82,7 +106,17 @@ export function HomePage() {
         ? property.precoVenda != null
         : property.precoAluguel != null;
     });
-    if (filters.neighborhood) result = result.filter((property) => property.bairro?.nome === filters.neighborhood);
+    if (filters.neighborhood) {
+      const selectedNeighborhood = neighborhoods.find(({ value }) => value === filters.neighborhood);
+      result = result.filter((property) => {
+        const propertyId = typeof property?.bairro === 'object' ? property.bairro?.id : null;
+        if (selectedNeighborhood?.id != null && propertyId != null) {
+          return String(propertyId) === String(selectedNeighborhood.id);
+        }
+        return normalizeNeighborhood(getPropertyNeighborhood(property))
+          === normalizeNeighborhood(selectedNeighborhood?.name || filters.neighborhood.replace(/^name:/, ''));
+      });
+    }
     if (filters.minPrice !== '') result = result.filter((property) => Number(propertyPrice(property) || 0) >= Number(filters.minPrice));
     if (filters.maxPrice !== '') result = result.filter((property) => Number(propertyPrice(property) || 0) <= Number(filters.maxPrice));
     if (filters.order) {
@@ -114,14 +148,19 @@ export function HomePage() {
       return;
     }
     setFavoriteError('');
-    const saved = favorites.find((item) => (item.imovel?.id || item.imovelId || item.id) === property.id);
+    const saved = favorites.find((item) => {
+      const favoritePropertyId = item?.imovel?.id ?? item?.imovelId ?? item?.imovel_id;
+      return favoritePropertyId != null
+        && String(favoritePropertyId) === String(property.id);
+    });
     try {
       if (saved) {
         await api.delete(`/favoritos/${saved.id}`);
         setFavorites((items) => items.filter((item) => item.id !== saved.id));
       } else {
         const created = await api.post('/favoritos', { imovelId: property.id });
-        setFavorites((items) => [...items, created || { id: property.id, imovelId: property.id, imovel: property }]);
+        const favorite = created?.imovel ? created : { id: created?.id || `local-${property.id}`, imovelId: property.id, imovel: property };
+        setFavorites((items) => [...items, favorite]);
       }
     } catch (requestError) {
       setFavoriteError(getErrorMessage(requestError));
@@ -158,7 +197,7 @@ export function HomePage() {
         <div className="filter-bar">
           <label className="filter-search"><MapPin size={17} /><input value={filters.query} onChange={(event) => updateFilter('query', event.target.value)} placeholder="Bairro, cidade ou imóvel" aria-label="Buscar imóvel ou localização" /></label>
           <label className="filter-select"><span>Finalidade</span><select value={filters.purpose} onChange={(event) => updateFilter('purpose', event.target.value)}><option value="">Todas</option><option value="aluguel">Aluguel</option><option value="venda">Venda</option></select><ChevronDown size={14} /></label>
-          <label className="filter-select"><span>Bairro</span><select value={filters.neighborhood} onChange={(event) => updateFilter('neighborhood', event.target.value)}><option value="">Todos</option>{neighborhoods.map((name) => <option key={name}>{name}</option>)}</select><ChevronDown size={14} /></label>
+          <label className="filter-select"><span>Bairro</span><select value={filters.neighborhood} onChange={(event) => updateFilter('neighborhood', event.target.value)}><option value="">Todos</option>{neighborhoods.map(({ value, name, city }) => <option key={value} value={value}>{city ? `${name} · ${city}` : name}</option>)}</select><ChevronDown size={14} /></label>
           <label className="filter-price"><span>Preço mínimo</span><input aria-label="Preço mínimo" type="number" min="0" value={filters.minPrice} onChange={(event) => updateFilter('minPrice', event.target.value)} placeholder="R$ mín." /></label>
           <label className="filter-price"><span>Preço máximo</span><input aria-label="Preço máximo" type="number" min="0" value={filters.maxPrice} onChange={(event) => updateFilter('maxPrice', event.target.value)} placeholder="R$ máx." /></label>
           <label className="filter-select"><span>Ordenar por</span><select value={filters.order} onChange={(event) => updateFilter('order', event.target.value)}><option value="">Relevância</option><option value="asc">Menor preço</option><option value="desc">Maior preço</option></select><ChevronDown size={14} /></label>
@@ -174,7 +213,11 @@ export function HomePage() {
         {loading ? <LoadingState label="Buscando espaços para você..." /> : error ? <ErrorState message={error} onRetry={loadProperties} /> : visible.length === 0 ? (
           <EmptyState title="Nenhum imóvel encontrado" description="Tente mudar os filtros ou volte mais tarde para ver novas opções." />
         ) : (
-          <div className="property-grid">{visible.map((property, index) => <PropertyCard key={property.id} property={property} index={index} favorite={favorites.some((item) => (item.imovel?.id || item.imovelId || item.id) === property.id)} onFavorite={toggleFavorite} />)}</div>
+          <div className="property-grid">{visible.map((property, index) => <PropertyCard key={property.id} property={property} index={index} favorite={favorites.some((item) => {
+            const favoritePropertyId = item?.imovel?.id ?? item?.imovelId ?? item?.imovel_id;
+            return favoritePropertyId != null
+              && String(favoritePropertyId) === String(property.id);
+          })} onFavorite={toggleFavorite} />)}</div>
         )}
         {!loading && !error && filtered.length > pageSize && (
           <div className="pagination">
@@ -208,14 +251,20 @@ export function PropertyPage() {
   const [notice, setNotice] = useState('');
   const [contacting, setContacting] = useState(false);
   const [contactError, setContactError] = useState('');
+  const [selectedPhoto, setSelectedPhoto] = useState(null);
   const [form, setForm] = useState({ nome: '', telefone: '', email: session?.email || '', mensagem: '' });
 
   async function loadProperty() {
     setLoading(true);
     setError('');
     try {
-      const data = await api.get(`/imovel/${id}`);
-      setProperty(data);
+      const [data, photos] = await Promise.all([
+        api.get(`/imovel/${id}`),
+        api.get(`/fotos?imovelId=${encodeURIComponent(id)}`),
+      ]);
+      const propertyWithPhotos = { ...data, fotos: Array.isArray(photos) ? photos : (data.fotos || []) };
+      setProperty(propertyWithPhotos);
+      setSelectedPhoto(propertyWithPhotos.fotos?.find((photo) => photo.capa) || propertyWithPhotos.fotos?.[0] || null);
       setForm((current) => ({
         ...current,
         mensagem: `Olá! Tenho interesse no imóvel #${data.id} — ${data.titulo || 'Imóvel'}, tipo ${data.tipoImovel?.nome || propertyPurpose(data)}, bairro ${data.bairro?.nome || 'a confirmar'}, valor ${formatPrice(propertyPrice(data))}. Gostaria de receber mais informações.`,
@@ -259,8 +308,23 @@ export function PropertyPage() {
     <div className="page-wrap detail-page">
       <Link to="/" className="text-link"><ArrowLeft size={15} /> Voltar à vitrine</Link>
       <div className="detail-gallery">
-        <img src={propertyImage(property, Number(id))} alt={property.titulo || 'Imóvel'} />
+        <img src={selectedPhoto ? photoUrl(selectedPhoto) : propertyImage(property, Number(id))} alt={property.titulo || 'Imóvel'} />
         <div className="gallery-label"><span className="property-tag">{purpose}</span><StatusPill value={property.status} /></div>
+        {property.fotos?.length > 1 && (
+          <div className="gallery-thumbnails" aria-label="Fotos do imóvel">
+            {property.fotos.map((photo) => (
+              <button
+                type="button"
+                key={photo.id}
+                className={selectedPhoto?.id === photo.id ? 'gallery-thumbnail active' : 'gallery-thumbnail'}
+                onClick={() => setSelectedPhoto(photo)}
+                aria-label={`Mostrar ${photo.nomeArquivo || `foto ${photo.id}`}`}
+              >
+                <img src={photoUrl(photo)} alt="" />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="detail-layout">
         <div className="detail-main">

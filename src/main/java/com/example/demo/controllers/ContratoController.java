@@ -7,8 +7,11 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -17,6 +20,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mail.MailException;
+import org.springframework.security.core.Authentication;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -36,6 +41,8 @@ import jakarta.mail.MessagingException;
 @RestController
 @RequestMapping("/contratos")
 public class ContratoController {
+    private static final Logger logger = LoggerFactory.getLogger(ContratoController.class);
+
     private final ContratoService service;
     private final Path uploadDirectory;
 
@@ -75,8 +82,25 @@ public class ContratoController {
     }
 
     @PostMapping("/{id}/enviar")
-    public ContratoModel send(@PathVariable Integer id) throws MessagingException {
-        return service.markSent(id);
+    public ResponseEntity<?> send(@PathVariable Integer id) {
+        try {
+            return ResponseEntity.ok(service.markSent(id));
+        } catch (MessagingException exception) {
+            logger.warn("Falha ao preparar o e-mail do contrato {}", id, exception);
+            return emailFailure("Não foi possível preparar o e-mail do contrato.");
+        } catch (MailException exception) {
+            logger.warn("O servidor de e-mail recusou o contrato {}", id, exception);
+            return emailFailure("O servidor de e-mail recusou o envio. Confira as configurações SMTP.");
+        } catch (IllegalStateException exception) {
+            logger.warn("Contrato {} não pode ser enviado: {}", id, exception.getMessage(), exception);
+            return emailFailure(StringUtils.hasText(exception.getMessage())
+                    ? exception.getMessage()
+                    : "Não foi possível enviar o contrato por e-mail.");
+        }
+    }
+
+    private ResponseEntity<Map<String, String>> emailFailure(String message) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("message", message));
     }
 
     @PostMapping(value = "/{id}/pdf", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -103,8 +127,10 @@ public class ContratoController {
     }
 
     @GetMapping(value = "/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<Resource> downloadPdf(@PathVariable Integer id) {
-        File file = service.pdfFile(id);
+    public ResponseEntity<Resource> downloadPdf(@PathVariable Integer id, Authentication authentication) {
+        boolean admin = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        File file = service.pdfFile(id, admin ? null : authentication.getName());
         Resource resource = new FileSystemResource(file);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)

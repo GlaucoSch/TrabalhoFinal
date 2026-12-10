@@ -1,8 +1,11 @@
 package com.example.demo.services;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.File;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -26,7 +29,10 @@ import com.example.demo.repositories.OfertaRepository;
 import com.example.demo.repositories.TipoImovelRepository;
 import com.example.demo.repositories.UserRepository;
 
-@SpringBootTest(properties = "app.jwt.secret=bG9jYWwtZGV2LW9ubHktcmVwbGFjZS10aGlzLXNlY3JldC1rZXk=")
+@SpringBootTest(properties = {
+    "app.jwt.secret=bG9jYWwtZGV2LW9ubHktcmVwbGFjZS10aGlzLXNlY3JldC1rZXk=",
+    "app.upload-dir=target/test-contract-uploads"
+})
 @Transactional
 class OfferContractWorkflowTest {
     @Autowired private OfertaService ofertaService;
@@ -47,6 +53,7 @@ class OfferContractWorkflowTest {
         OfertaModel firstOffer = createOffer(first, imovel, "venda");
         OfertaModel secondOffer = createOffer(second, imovel, "venda");
 
+        assertEquals("pendente", firstOffer.getStatus());
         assertEquals("pendente", secondOffer.getStatus());
         assertThrows(ResponseStatusException.class, () -> createOffer(first, imovel, "venda"));
         assertEquals(2, ofertaRepository.findAllByImovel_IdAndStatusIgnoreCase(imovel.getId(), "pendente").size());
@@ -81,7 +88,10 @@ class OfferContractWorkflowTest {
         contratoService.sign(contrato.getId(), first.getEmail());
 
         assertEquals("vendido", imovelRepository.findById(imovel.getId()).orElseThrow().getStatus());
-        assertEquals("assinado", contratoRepository.findById(contrato.getId()).orElseThrow().getStatus());
+        ContratoModel signed = contratoRepository.findById(contrato.getId()).orElseThrow();
+        assertEquals("assinado", signed.getStatus());
+        assertNotNull(signed.getCaminhoPdf());
+        assertTrue(new File(signed.getCaminhoPdf()).isFile());
         assertEquals("recusada", ofertaRepository.findById(waiting.getId()).orElseThrow().getStatus());
     }
 

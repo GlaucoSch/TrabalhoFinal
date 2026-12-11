@@ -1,0 +1,14 @@
+1-Rode o banco com o xamp
+2-rode o backand co o spring boot
+3-Rode os comandos abaixo do terminal do vs code para rodar o frontrnd:
+
+cd C:\Users\Glauco_PC\Documents\pw4\demo\frontend
+npm install
+npm run dev
+
+4- Cole o link abaixo na guia do navegador.
+http://localhost:5173
+
+
+Link do video
+https://youtu.be/0i-96C93vno
